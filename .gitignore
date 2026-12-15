@@ -1,0 +1,6 @@
+datasets/
+runs/
+outputs/
+__pycache__/
+*.pyc
+wandb/

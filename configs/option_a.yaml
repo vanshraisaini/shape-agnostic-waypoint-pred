@@ -1,0 +1,29 @@
+# Option A: flow-matching policy conditioned on a global latent z of the robot's local C-space.
+# Every key is documented in shape_agnostic/train_config.py. Lidar and local-map settings come from
+# the dataset (data.local_map overrides the window / resolution / n_theta / clip).
+data:
+  root: datasets/shapes_v1
+  horizon: 32               # 3.2 s ahead
+  local_map: {}             # e.g. {n_theta: 8} to try fewer heading bins
+  augment: true             # lidar noise, dropout, occluded sectors
+  num_workers: 10
+
+model:
+  encoder: conv3d           # conv3d (circular in theta) | conv2d (theta as channels)
+  channels: [16, 32, 64, 128, 256]
+  head: flatten             # flatten (position-aware z) | avgpool
+  z_dim: 512
+  goal_dropout: 0.15
+
+train:
+  out_dir: runs/option_a
+  epochs: 40
+  batch_size: 64
+  lr: 2.0e-4
+  eval_every: 1
+  eval_samples: 512
+  eval_k: 8
+  flow_steps: 10
+  snapshot_minutes: 15       # EMA checkpoint to runs/option_a/snapshots/ every 15 min (plus last.pt / best.pt every epoch)
+  wandb: true
+  wandb_project: shape_agnostic
