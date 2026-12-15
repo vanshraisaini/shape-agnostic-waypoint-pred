@@ -120,6 +120,32 @@ CUDA_VISIBLE_DEVICES="" python tests/test_core.py
 - Reported overall, per shape family and per world.
 - Episodes whose shape has no path in that world are skipped and counted as `infeasible`.
 
+## Testing in jackal-nav-sim (Isaac Sim)
+
+```bash
+tools/jns_eval.sh --checkpoint runs/option_a/best_epoch14.pt --env house --episodes 20 --headless
+tools/jns_eval.sh --checkpoint runs/option_a/best_epoch14.pt                 # GUI, street, 5 episodes
+tools/jns_eval.sh --checkpoint ... --env warehouse --set scene.agent_mode=moving --headless
+```
+
+- **What runs:** jackal-nav-sim's own evaluation loop, robot, tracker and metrics, unchanged.
+- **Results:** in `outputs/jns/<name>/`: `summary.json`, `episodes.csv`, camera/chase videos, trajectories.
+- **Options:**
+  - Every jackal-nav-sim option works: `--env street|warehouse|house|park`, `--episodes`, `--seed`,
+    `--headless`, `--no-video`, `--name`, `--set`.
+  - Our own: `--k`, `--select`, `--filter-collisions`, `--radius`, `--shape`, `--no-lidar-noise`.
+- **Lidar:** jackal-nav-sim has none, so `shape_agnostic/jns_policy.py` ray-casts a scan against the 2D
+  obstacle footprints. Beams, range and noise match the dataset. These are the same footprints
+  jackal-nav-sim scores collisions on.
+  - Standing people are part of the layout.
+  - Moving people and carts (`scene.agent_mode=moving`) are added at their current positions at every call.
+  - The 3D look of the scene (table tops, overhangs) does not affect the scan.
+- **Robot:** a disc of jackal-nav-sim's `robot.radius` (0.30 m), the shape collisions are scored with.
+  `--shape <preset>` changes only what the policy assumes; scoring stays a disc.
+- **Why a launcher:** the evaluation loop does not give a policy the scene. `tools/jns_eval.py` hooks the
+  environment's `sample_episode` and passes each layout to the policy. jackal-nav-sim's own
+  `run_eval.sh` can't run this policy and says so.
+
 ## Layout
 
 | File | What |
@@ -136,6 +162,7 @@ CUDA_VISIBLE_DEVICES="" python tests/test_core.py
 | `train.py`, `train_config.py`, `metrics.py`, `ema.py` | training |
 | `inference.py` | deployment wrapper (any footprint, sample selection) |
 | `closed_loop.py` | 2D closed-loop evaluation |
+| `jns_policy.py`, `tools/jns_eval.{py,sh}` | jackal-nav-sim (Isaac Sim) evaluation: lidar from obstacle footprints, launcher |
 | `plotting.py`, `tools/plot_dataset.py` | figures |
 
 ## Assumptions and limits (v1)

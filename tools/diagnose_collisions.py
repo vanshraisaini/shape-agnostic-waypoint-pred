@@ -3,13 +3,14 @@ collision, looks at the replans just before it:
 
   plan_gt     ground-truth clearance of the chosen plan (exact footprint, true map) over the part the robot
               drives before the next replan (+0.5 s) and over the whole horizon
-  plan_local  clearance of the chosen plan in the policy's own input (lidar C-space, 16 heading bins)
+  plan_local  clearance of the chosen plan in the policy's own input (lidar C-space, 16 heading bins;
+              0 inside C-obstacles, never negative)
   free_gt     how many of the k samples were collision-free on the true map
   dev / dyaw  how far the executed robot was from the plan (position, heading) when it touched
   motion      driving / turning in place at contact; which part of the footprint touched
 
 Categories (last replan before contact):
-  policy-ignored-input   plan collides in the policy's own C-space input  -> learning/precision problem
+  policy-ignored-input   plan collides (or touches, <= 2 cm) in the policy's own input -> learning/precision
   input-missed-it        plan clear in the input but collides on the true map -> perception/discretization
   execution              plan clear on the true map, the robot left it (tracking / heading) -> controller
 
@@ -108,8 +109,8 @@ def analyse(ep, rec, log, runner):
     r0 = reps[0]
     if r0["plan_gt_near"] >= 0:
         cat = "execution"
-    elif r0["plan_local_near"] < 0:
-        cat = "policy-ignored-input"
+    elif r0["plan_local_near"] <= 0.02:       # the local C-space is 0 (not negative) inside C-obstacles;
+        cat = "policy-ignored-input"         # <= 2 cm: inside or touching at the 0.1 m grid
     else:
         cat = "input-missed-it"
     return dict(t_contact=round(t_c, 2), contact_part=where, contact_angle=round(float(ang), 0), motion=motion,

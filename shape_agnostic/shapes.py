@@ -280,4 +280,7 @@ def get_footprint(spec, rng=None, cfg=None):
         return PRESETS[spec]()
     if spec in FAMILIES:
         return sample_footprint(rng or np.random.default_rng(), cfg, families={spec: 1.0})
-    raise ValueError(f"unknown footprint {spec!r}; presets: {list(PRESETS)}, families: {list(FAMILIES)}")
+    from .jns_robots import LOADS, loaded_footprint        # Jackals carrying a load (jackal_tray, ...)
+    if spec in LOADS:
+        return loaded_footprint(spec)
+    raise ValueError(f"unknown footprint {spec!r}; presets: {list(PRESETS) + list(LOADS)}, families: {list(FAMILIES)}")
