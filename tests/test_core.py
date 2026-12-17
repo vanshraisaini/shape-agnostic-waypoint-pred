@@ -167,9 +167,11 @@ def test_normalizer_roundtrip_with_wrap():
     assert np.allclose(bt.numpy()[..., :2], traj[..., :2], atol=1e-4)
 
 
-def _tiny_cfg(encoder):
+def _tiny_cfg(encoder, conditioning="global"):
     from shape_agnostic.train_config import Config
     cfg = Config.from_dict({"data": {"horizon": 16}, "model": {"encoder": encoder, "channels": [4, 8, 16],
+                                                               "conditioning": conditioning, "token_channels": [4, 8, 16],
+                                                               "attn_dim": 32, "attn_heads": 4,
                                                                "z_dim": 64, "cond_dim": 64, "unet_dims": [32, 64]}})
     cfg.local_map = {"x_range": [-2, 4], "y_range": [-3, 3], "res": 0.2, "n_theta": 8, "clip": 1.0}
     cfg.lidar = LidarConfig(n_beams=180).to_dict()
@@ -179,9 +181,11 @@ def _tiny_cfg(encoder):
 def test_model_overfits_and_runner():
     from shape_agnostic.model import FlowPolicy
     torch.manual_seed(0)
-    for enc in ("conv3d", "conv2d"):
-        cfg = _tiny_cfg(enc)
+    norm = StepNormalizer([0.1, 0.0, 0.0], [0.05, 0.02, 0.03])
+    for enc, cond in (("conv3d", "global"), ("conv2d", "global"), ("conv3d", "cross_attention")):
+        cfg = _tiny_cfg(enc, cond)
         m = FlowPolicy(cfg)
+        m.set_normalizer(norm)
         B = 4
         batch = {"cspace": torch.rand(B, 8, 30, 30), "visible": torch.ones(B, 30, 30, dtype=torch.uint8),
                  "goal": torch.rand(B, 3), "vel": torch.rand(B, 2), "steps": torch.randn(B, 16, 3)}
@@ -194,8 +198,16 @@ def test_model_overfits_and_runner():
             opt.zero_grad()
             loss.backward()
             opt.step()
-        assert loss.item() < 0.5 * first, (enc, first, loss.item())
+        assert loss.item() < 0.5 * first, (enc, cond, first, loss.item())
         assert m.sample(batch, k=3, steps=4).shape == (B, 3, 16, 3)
+    # option B: the k samples of a scene share its tokens; that must equal one run per sample
+    m.eval()
+    with torch.no_grad():
+        c, tok = m.encode(batch)
+        x, t = torch.randn(B * 3, 16, 3), torch.rand(B * 3)
+        c3 = c.repeat_interleave(3, 0)
+        a = m.velocity(x, t, c3, tok)
+        assert torch.allclose(a, m.velocity(x, t, c3, tok.repeat_interleave(3, 0)), atol=1e-4)
     # deployment wrapper on a checkpoint
     from shape_agnostic.ema import EMA
     from shape_agnostic.inference import ShapeAgnosticRunner
@@ -212,6 +224,50 @@ def test_model_overfits_and_runner():
         assert kp.shape == (16, 3) and np.isfinite(kp).all()
         kp2 = runner.act(scan, np.array([8.0, 0.0]), (0.5, 0.0), pose=np.array([0.05, 0, 0]))
         assert kp2.shape == (16, 3)
+
+
+def test_policy_reads_map():
+    """Two scenes that differ only in the map (obstacle left / right) need opposite swerves."""
+    from shape_agnostic.model import FlowPolicy
+    for cond in ("global", "cross_attention"):
+        torch.manual_seed(0)
+        m = FlowPolicy(_tiny_cfg("conv3d", cond))
+        m.set_normalizer(StepNormalizer([0.1, 0.0, 0.0], [0.05, 0.02, 0.03]))
+        m.mcfg.goal_dropout = 0.0
+        cs, steps = torch.ones(2, 8, 30, 30), torch.zeros(2, 16, 3)
+        cs[0, :, 12:20, 16:24], cs[1, :, 12:20, 6:14] = 0, 0
+        steps[0, :, 1], steps[1, :, 1] = -1, 1
+        batch = {"cspace": cs, "visible": torch.ones(2, 30, 30, dtype=torch.uint8), "goal": torch.ones(2, 3),
+                 "vel": torch.ones(2, 2), "steps": steps}
+        batch = {k: v.repeat_interleave(16, 0) for k, v in batch.items()}
+        opt = torch.optim.Adam(m.parameters(), 2e-3)
+        for _ in range(250):
+            opt.zero_grad()
+            m.loss(batch).backward()
+            opt.step()
+        y = m.eval().sample(batch, k=4, steps=10)[..., 1].mean((1, 2))
+        assert y[0] < -0.7 and y[-1] > 0.7, (cond, y[0].item(), y[-1].item())
+
+
+def test_token_centres():
+    """A bump at a token's centre excites that token's cell most: the centres match the conv grid."""
+    from shape_agnostic.model import CSpaceTokenEncoder
+    enc = CSpaceTokenEncoder(8, (-2, 4), (-3, 3), 0.2, [4, 8], 16)
+    for mod in enc.body.modules():                                       # plain averaging, so only geometry counts
+        if isinstance(mod, torch.nn.Conv3d):
+            torch.nn.init.constant_(mod.weight, 1.0)
+            torch.nn.init.zeros_(mod.bias)
+    body = torch.nn.Sequential(*[mod for mod in enc.body.modules() if type(mod).__name__ == "CircConv3d"])
+    _, X, Y = enc.grid
+    for k, i, j in ((0, 2, 3), (5, 4, 4)):
+        x, y, th = enc.centres.view(*enc.grid, 3)[k, i, j].tolist()
+        vol = torch.zeros(1, 3, 8, 30, 30)
+        vol[0, :, round(th / (2 * np.pi / 8)), round((x + 2) / 0.2 - 0.5), round((y + 3) / 0.2 - 0.5)] = 1.0
+        h = body(vol)[0].sum(0)
+        w = h / h.sum()
+        assert np.unravel_index(int(h.argmax()), h.shape) == (k, i, j)
+        assert abs((w.sum((0, 2)) * torch.arange(X)).sum() - i) < 1e-3
+        assert abs((w.sum((0, 1)) * torch.arange(Y)).sum() - j) < 1e-3
 
 
 if __name__ == "__main__":

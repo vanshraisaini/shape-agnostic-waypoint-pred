@@ -19,6 +19,12 @@ class DataConfig:
 
 @dataclass
 class ModelConfig:
+    conditioning: str = "global"            # "global": option A, one latent z for the whole C-space;
+                                            # "cross_attention": option B, waypoints attend to C-space tokens
+    # option B only (encoder, channels, head and z_dim are option A only)
+    token_channels: list = field(default_factory=lambda: [16, 32, 128])   # each stage halves x and y, keeps theta
+    attn_dim: int = 256
+    attn_heads: int = 8
     encoder: str = "conv3d"                 # "conv3d": 3D CNN over (theta, x, y), circular in theta;
                                             # "conv2d": theta bins as channels of a 2D CNN
     channels: list = field(default_factory=lambda: [16, 32, 64, 128, 256])

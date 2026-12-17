@@ -1,0 +1,30 @@
+# Option B: flow-matching policy whose waypoints cross-attend to C-space tokens (no global latent).
+# Only the model section differs from option_a.yaml, so the two runs compare the conditioning alone.
+# Every key is documented in shape_agnostic/train_config.py. Lidar and local-map settings come from
+# the dataset (data.local_map overrides the window / resolution / n_theta / clip).
+data:
+  root: datasets/shapes_v1
+  horizon: 32               # 3.2 s ahead
+  local_map: {}             # e.g. {n_theta: 8} to try fewer heading bins
+  augment: true             # lidar noise, dropout, occluded sectors
+  num_workers: 10
+
+model:
+  conditioning: cross_attention
+  token_channels: [16, 32, 128]   # each stage halves x and y; all 16 headings are kept -> 16 x 15 x 15 = 3600 tokens
+  attn_dim: 256
+  attn_heads: 8
+  goal_dropout: 0.15
+
+train:
+  out_dir: runs/option_b
+  epochs: 40
+  batch_size: 64
+  lr: 2.0e-4
+  eval_every: 1
+  eval_samples: 512
+  eval_k: 8
+  flow_steps: 10
+  snapshot_minutes: 30       # EMA checkpoint to runs/option_b/snapshots/ (100 MB each)
+  wandb: true
+  wandb_project: shape_agnostic

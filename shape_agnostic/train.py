@@ -1,6 +1,7 @@
-"""Train the option-A policy (global C-space latent z).
+"""Train the policy: option A (global C-space latent z) or B (cross-attention to C-space tokens).
 
   python -m shape_agnostic.train --config configs/option_a.yaml
+  python -m shape_agnostic.train --config configs/option_b.yaml
   python -m shape_agnostic.train --config configs/option_a.yaml --set train.epochs=2 --set train.out_dir=runs/try
   python -m shape_agnostic.train --resume runs/option_a/last.pt
   python -m shape_agnostic.train --config configs/option_a.yaml --wandb
@@ -219,6 +220,7 @@ def main():
             plot_idx = np.linspace(0, n_sub - 1, min(cfg.train.wandb_plot_frames, n_sub)).astype(int).tolist()
 
     model = FlowPolicy(cfg).to(device)
+    model.set_normalizer(normalizer)
     n_params = sum(p.numel() for p in model.parameters())
     n_enc = sum(p.numel() for p in model.cspace_enc.parameters())
     print(f"[train] parameters: {n_params / 1e6:.1f}M (C-space encoder {n_enc / 1e6:.1f}M)")

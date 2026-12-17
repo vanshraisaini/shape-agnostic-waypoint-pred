@@ -6,8 +6,12 @@ shape (Minkowski sum) into a **3D configuration space (x, y, θ)**. The policy i
 `z` of that C-space and predicts the next keypoints as C-space points (x, y, yaw). In C-space the robot
 is a single point, so the robot's shape reaches the policy only through the C-space map.
 
-This is **option A**: one global latent `z` from a CNN over the C-space. Spatial conditioning
-(cross-attention or per-waypoint feature lookup) comes later.
+Two ways of feeding the C-space to the policy (`model.conditioning`), same decoder, data and training otherwise:
+
+- **Option A** (`configs/option_a.yaml`): one global latent `z` from a CNN over the C-space. Drawn below.
+- **Option B** (`configs/option_b.yaml`): no `z`. The CNN's feature grid (16 θ x 15 x 15) is kept as 3600 tokens,
+  each tagged with its cell's (x, y, θ). After every U-Net level, each waypoint cross-attends to them, with its
+  current noisy pose encoded the same way. Goal and velocity still enter through FiLM.
 
 ## Pipeline
 
@@ -91,12 +95,16 @@ python -m shape_agnostic.train --config configs/option_a.yaml
 python -m shape_agnostic.train --config configs/option_a.yaml --set model.encoder=conv2d --set train.out_dir=runs/option_a_2d
 python -m shape_agnostic.train --resume runs/option_a/last.pt
 python -m shape_agnostic.train --config configs/option_a.yaml --wandb
+python -m shape_agnostic.train --config configs/option_b.yaml            # option B; ~170 samples/s, ~5.6 GB GPU memory
 
 # closed loop in the 2D simulator (seeds 0.., never in the data; noisy lidar)
 python -m shape_agnostic.closed_loop --checkpoint runs/option_a/best.pt --episodes 50
 python -m shape_agnostic.closed_loop --checkpoint runs/option_a/best.pt --shapes jackal long_cart arm_left plough
 python -m shape_agnostic.closed_loop --checkpoint runs/option_a/best.pt --worlds gates --plots 10
 python -m shape_agnostic.closed_loop --policy expert --episodes 50       # privileged upper bound
+
+# compare two policies, episode by episode (run closed_loop with the same episodes and options for both)
+python tools/compare_runs.py outputs/<run_a> outputs/<run_b>
 
 # tests (CPU, ~15 s)
 CUDA_VISIBLE_DEVICES="" python tests/test_core.py
@@ -158,11 +166,12 @@ tools/jns_eval.sh --checkpoint ... --env warehouse --set scene.agent_mode=moving
 | `expert.py` | SE(2) lattice expert: value iteration, smoothing, speed profile |
 | `datagen.py` | episodes, recovery noise, labels, index (`all_samples.npz`, `shapes.json`, `meta.json`) |
 | `data.py` | dataset (scan → C-space on the fly), augmentation, step normaliser |
-| `model.py` | C-space encoders (conv3d / conv2d), 1D U-Net, flow-matching policy |
+| `model.py` | C-space encoders (conv3d / conv2d / tokens), 1D U-Net, cross-attention, flow-matching policy |
 | `train.py`, `train_config.py`, `metrics.py`, `ema.py` | training |
 | `inference.py` | deployment wrapper (any footprint, sample selection) |
 | `closed_loop.py` | 2D closed-loop evaluation |
 | `jns_policy.py`, `tools/jns_eval.{py,sh}` | jackal-nav-sim (Isaac Sim) evaluation: lidar from obstacle footprints, launcher |
+| `tools/compare_runs.py` | paired comparison of two closed-loop runs |
 | `plotting.py`, `tools/plot_dataset.py` | figures |
 
 ## Assumptions and limits (v1)

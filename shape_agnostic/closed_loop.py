@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+import torch
 
 from .config import load_world_config, resolve
 from .datagen import setup_episode
@@ -207,6 +208,7 @@ def main():
         policy = ExpertPolicy(ep) if args.policy == "expert" else runner
         if runner is not None:
             runner.reset()
+            torch.manual_seed(seed)                  # same sampling noise on every run, for paired comparisons
         record = i < max(args.plots, args.videos)
         res, path, rec = run_episode(ep, policy, cfg, rng, record=record)
         plans = rec["plans"]
