@@ -106,6 +106,11 @@ python -m shape_agnostic.closed_loop --policy expert --episodes 50       # privi
 # compare two policies, episode by episode (run closed_loop with the same episodes and options for both)
 python tools/compare_runs.py outputs/<run_a> outputs/<run_b>
 
+# fixed benchmark: 440 episodes (60 per world + 140 with the 7 preset robots), seeds 5000+
+tools/benchmark.sh b_plain  --checkpoint runs/option_b/best_epoch34.pt
+tools/benchmark.sh b_guided --checkpoint runs/option_b/best_epoch34.pt --guide
+python tools/compare_runs.py outputs/bench_v1/b_plain outputs/bench_v1/b_guided
+
 # tests (CPU, ~15 s)
 CUDA_VISIBLE_DEVICES="" python tests/test_core.py
 ```
@@ -171,7 +176,8 @@ tools/jns_eval.sh --checkpoint ... --env warehouse --set scene.agent_mode=moving
 | `inference.py` | deployment wrapper (any footprint, sample selection) |
 | `closed_loop.py` | 2D closed-loop evaluation |
 | `jns_policy.py`, `tools/jns_eval.{py,sh}` | jackal-nav-sim (Isaac Sim) evaluation: lidar from obstacle footprints, launcher |
-| `tools/compare_runs.py` | paired comparison of two closed-loop runs |
+| `guidance.py` | C-space guidance at sampling time (`--guide`) |
+| `tools/compare_runs.py`, `tools/benchmark.sh` | paired comparison of two closed-loop runs; the fixed 440-episode benchmark |
 | `plotting.py`, `tools/plot_dataset.py` | figures |
 
 ## Assumptions and limits (v1)

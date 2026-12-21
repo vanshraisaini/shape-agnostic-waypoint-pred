@@ -11,12 +11,15 @@ Each call draws k samples and keeps one:
   filter_collisions    first drop samples that put the footprint inside a C-obstacle of this scan's
                        local C-space (if any sample is left). Off by default, so evaluations measure
                        the learned policy itself.
+  guidance             a dict of guidance.GuidanceConfig (or {} for the defaults): while sampling, nudge
+                       the waypoints out of this scan's C-obstacles. Off by default.
 """
 import numpy as np
 import torch
 
 from .cspace import LocalMapConfig, local_cspace, lookup_numpy
 from .data import StepNormalizer, encode_goal, encode_velocity
+from .guidance import CSpaceGuide, GuidanceConfig
 from .lidar import LidarConfig
 from .model import FlowPolicy
 from .train_config import Config
@@ -34,7 +37,8 @@ def _to_world(pts, frame):
 
 
 class ShapeAgnosticRunner:
-    def __init__(self, checkpoint, device=None, k=8, steps=None, select="consistent", filter_collisions=False):
+    def __init__(self, checkpoint, device=None, k=8, steps=None, select="consistent", filter_collisions=False,
+                 guidance=None):
         ck = torch.load(checkpoint, map_location="cpu", weights_only=False)
         self.cfg = Config.from_dict(ck["config"])
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
@@ -46,6 +50,7 @@ class ShapeAgnosticRunner:
         self.map_cfg = LocalMapConfig.from_dict(self.cfg.local_map)
         self.k, self.steps = k, steps or self.cfg.train.flow_steps
         self.select, self.filter = select, filter_collisions
+        self.guidance = None if guidance is None else GuidanceConfig.from_dict(guidance)
         self.kernels = self.mount = None
         self.prev = None                         # previous plan, world (x, y)
         self.last = {}
@@ -72,8 +77,12 @@ class ShapeAgnosticRunner:
             "vel": torch.from_numpy(encode_velocity(np.asarray(vel, np.float32), dc.vel_scale))[None].to(self.device),
         }
         amp = self.device.type == "cuda" and self.cfg.train.amp
+        guide = None
+        if self.guidance is not None:
+            guide = CSpaceGuide(cs, self.map_cfg, self.normalizer, self.guidance, self.device)
         with torch.autocast("cuda", dtype=torch.bfloat16, enabled=amp):
-            s = self.model.sample(batch, k=self.k, steps=self.steps)
+            s = self.model.sample(batch, k=self.k, steps=self.steps, guide=guide,
+                                  guide_start=self.guidance.start if guide else 0.5)
         samples = self.normalizer.denormalize(s.float())[0].cpu().numpy()       # (k, H, 3)
         clear = lookup_numpy(cs, samples, self.map_cfg).min(-1)                   # (k,)
         cand = np.arange(self.k)
@@ -93,5 +102,6 @@ class ShapeAgnosticRunner:
         out = samples[pick]
         if pose is not None:
             self.prev = _to_world(out[:, :2], pose)
-        self.last = {"samples": samples, "clearance": clear, "pick": int(pick), "cspace": cs, "visible": vis}
+        self.last = {"samples": samples, "clearance": clear, "pick": int(pick), "cspace": cs, "visible": vis,
+                     "guided_waypoints": guide.pushes if guide else 0}
         return out

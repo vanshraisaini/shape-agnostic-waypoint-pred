@@ -391,8 +391,9 @@ class FlowPolicy(nn.Module):
         return F.mse_loss(pred.float(), (x1 - x0).float())
 
     @torch.no_grad()
-    def sample(self, batch, k=8, steps=10, use_goal=True, generator=None):
-        """Normalised steps (B, k, T, 3)."""
+    def sample(self, batch, k=8, steps=10, use_goal=True, generator=None, guide=None, guide_start=0.5):
+        """Normalised steps (B, k, T, 3). guide: optional callable on predicted final samples (B * k, T, 3) ->
+        corrected ones (guidance.CSpaceGuide), applied at the steps with t >= guide_start and to the result."""
         B = batch["goal"].shape[0]
         mask = None if use_goal else torch.zeros(B, dtype=torch.bool, device=batch["goal"].device)
         c, tokens = self.encode(batch, mask)
@@ -402,5 +403,11 @@ class FlowPolicy(nn.Module):
         dt = 1.0 / steps
         for i in range(steps):
             t = torch.full((B * k,), i * dt, device=c.device)
-            x = x + dt * self.velocity(x, t, c, tokens).float()
+            v = self.velocity(x, t, c, tokens).float()
+            if guide is not None and i * dt >= guide_start:
+                x1 = x + (1 - i * dt) * v                  # where this sample is heading
+                x = x + (guide(x1) - x1)
+            x = x + dt * v
+        if guide is not None:
+            x = guide(x)
         return x.view(B, k, T, self.OUT_DIM)

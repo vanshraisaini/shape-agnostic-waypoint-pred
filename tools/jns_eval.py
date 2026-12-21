@@ -9,7 +9,7 @@ Run with Isaac Sim's Python (jns_eval.sh does this):
 This uses jackal-nav-sim's own evaluation loop, robot, tracker and metrics unchanged. The only addition is
 a 2D lidar for the policy, ray-cast against the scene's obstacle footprints (see shape_agnostic/jns_policy.py).
 
-Own options: --checkpoint (required), --k, --select, --filter-collisions, --radius, --shape,
+Own options: --checkpoint (required), --k, --select, --filter-collisions, --guide, --guide-set, --radius, --shape,
 --no-lidar-noise, --seeds S1 S2 ..., --score-disc, --jns-path.
 
 Other robots: --shape jackal_tray | jackal_rack | jackal_arm (Jackals carrying a load, see
@@ -38,6 +38,8 @@ def main():
     ap.add_argument("--k", type=int, default=8)
     ap.add_argument("--select", default="consistent", choices=["consistent", "medoid", "first"])
     ap.add_argument("--filter-collisions", action="store_true")
+    ap.add_argument("--guide", action="store_true", help="C-space guidance while sampling (shape_agnostic/guidance.py)")
+    ap.add_argument("--guide-set", action="append", default=[], metavar="KEY=VALUE", help="e.g. margin=0.1 strength=0.5")
     ap.add_argument("--radius", type=float, default=None, help="robot disc radius (default: jns robot.radius)")
     ap.add_argument("--shape", default=None, help="a shapes.py preset instead of the disc (scoring stays a disc)")
     ap.add_argument("--no-lidar-noise", action="store_true")
@@ -63,7 +65,9 @@ def main():
     cfg["policy"]["spec"] = "shape_agnostic.jns_policy:ShapeAgnosticJNSPolicy"
     cfg["policy"]["kwargs"] = dict(checkpoint=str(ckpt), k=args.k, select=args.select,
                                    filter_collisions=args.filter_collisions, radius=args.radius, shape=args.shape,
-                                   lidar_noise=not args.no_lidar_noise)
+                                   lidar_noise=not args.no_lidar_noise,
+                                   guidance={k: yaml.safe_load(v) for k, v in (s.split("=", 1) for s in args.guide_set)}
+                                   if args.guide else None)
     if not any(s.startswith("run.output_dir=") for s in jargs.set):
         cfg["run"]["output_dir"] = str(SA / "outputs" / "jns")
 

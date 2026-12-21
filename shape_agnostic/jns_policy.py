@@ -27,10 +27,10 @@ from .worlds import world_obstacles
 class ShapeAgnosticJNSPolicy(Policy):
     keypoint_dt = 0.1          # the policy's waypoints are 0.1 s apart
 
-    def __init__(self, checkpoint, radius=None, shape=None, k=8, steps=None, select="consistent",
+    def __init__(self, checkpoint, radius=None, shape=None, k=8, steps=None, select="consistent", guidance=None,
                  filter_collisions=False, lidar_noise=True, device=None, mount=(0.0, 0.0, 0.0)):
         self.runner = ShapeAgnosticRunner(checkpoint, device=device, k=k, steps=steps, select=select,
-                                          filter_collisions=filter_collisions)
+                                          filter_collisions=filter_collisions, guidance=guidance)
         self.lcfg = LidarConfig.from_dict(self.runner.cfg.lidar)
         self.radius, self.shape = radius, shape
         self.mount = np.asarray(mount, float)

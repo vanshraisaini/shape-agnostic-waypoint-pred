@@ -149,6 +149,11 @@ def summarize(rows):
     return out
 
 
+def guide_settings(args):
+    import yaml
+    return {k: yaml.safe_load(v) for k, v in (s.split("=", 1) for s in args.guide_set)}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--checkpoint", default=None)
@@ -161,6 +166,9 @@ def main():
     ap.add_argument("--k", type=int, default=8)
     ap.add_argument("--select", default="consistent", choices=["consistent", "medoid", "first"])
     ap.add_argument("--filter-collisions", action="store_true", help="drop samples in C-obstacles before selecting")
+    ap.add_argument("--guide", action="store_true", help="C-space guidance while sampling (shape_agnostic/guidance.py)")
+    ap.add_argument("--guide-set", action="append", default=[], metavar="KEY=VALUE",
+                    help="guidance setting, e.g. margin=0.1 strength=0.5 start=0.5 max_push=0.15 smooth=1.5")
     ap.add_argument("--plots", type=int, default=5)
     ap.add_argument("--videos", type=int, default=0, help="mp4 of the first N episodes (videos/)")
     ap.add_argument("--montage", type=int, default=0, metavar="COLS",
@@ -184,7 +192,8 @@ def main():
             raise SystemExit("--checkpoint is required for --policy learned")
         from .inference import ShapeAgnosticRunner
         runner = ShapeAgnosticRunner(args.checkpoint, device=args.device, k=args.k, select=args.select,
-                                     filter_collisions=args.filter_collisions)
+                                     filter_collisions=args.filter_collisions,
+                                     guidance=guide_settings(args) if args.guide else None)
         cfg["lidar"] = {**cfg["lidar"], **{k: v for k, v in runner.cfg.lidar.items() if k not in ("noise_std", "dropout")}}
     name = args.name or f"{args.policy}_{time.strftime('%Y%m%d_%H%M%S')}"
     out = resolve(ev["output_dir"]) / name

@@ -249,6 +249,36 @@ def test_policy_reads_map():
         assert y[0] < -0.7 and y[-1] > 0.7, (cond, y[0].item(), y[-1].item())
 
 
+def test_guidance():
+    """Signed field, no-op in free space, and a straight plan through a wall gets pushed out of it."""
+    from shape_agnostic.cspace import LocalMapConfig
+    from shape_agnostic.guidance import CSpaceGuide, GuidanceConfig, signed_cspace
+    mc = LocalMapConfig(x_range=[-2, 4], y_range=[-3, 3], res=0.1, n_theta=4, clip=1.0)
+    cs = np.ones((4, 60, 60), np.float32)
+    assert np.array_equal(signed_cspace(cs, 0.1), cs)
+    # a long block beside the path (x 1..2.5, y >= -0.05): a straight plan at y = 0 clips its edge by 5 cm
+    i, j = np.meshgrid(np.arange(60), np.arange(60), indexing="ij")
+    x, y = -2 + (i + 0.5) * 0.1, -3 + (j + 0.5) * 0.1
+    dx, dy = np.maximum(np.maximum(1.0 - x, x - 2.5), 0), np.maximum(-0.05 - y, 0)
+    cs[:] = np.minimum(np.hypot(dx, dy), 1.0)
+    cs[:, (dx == 0) & (dy == 0)] = 0.0
+    sd = signed_cspace(cs, 0.1)
+    assert sd.min() < -0.3 and (sd[cs > 0] == cs[cs > 0]).all()
+    norm = StepNormalizer([0.1, 0.0, 0.0], [0.05, 0.05, 0.05])
+    guide = CSpaceGuide(cs, mc, norm, GuidanceConfig(), "cpu")
+    x = torch.zeros(1, 30, 3)                       # 30 steps of 0.1 m straight ahead along y = 0
+    assert guide.clearance(x).min() <= 0
+    for _ in range(6):
+        x = guide(x)
+    p = guide.poses(x)
+    assert guide.clearance(x).min() > 0.05, guide.clearance(x).min()
+    assert p[0, :, 1].min() < -0.1 and torch.diff(p[0, :, 0]).min() > 0     # moved aside, still driving forward
+    far = torch.zeros(1, 30, 3)
+    far[..., 1] = -3.0 / 0.05 / 30                  # a plan near y = -2.9 x step: clear of everything
+    g2 = CSpaceGuide(np.ones((4, 60, 60), np.float32), mc, norm, GuidanceConfig(), "cpu")
+    assert torch.equal(g2(far), far)
+
+
 def test_token_centres():
     """A bump at a token's centre excites that token's cell most: the centres match the conv grid."""
     from shape_agnostic.model import CSpaceTokenEncoder

@@ -1,6 +1,7 @@
 """Paired comparison of two closed_loop runs over the same episodes (same seeds, worlds and robots).
 
   python tools/compare_runs.py outputs/a_300 outputs/b_300
+  python tools/compare_runs.py outputs/bench_v1/plain outputs/bench_v1/guided     # a folder of runs (benchmark.sh)
 
 Prints success with 95% Wilson intervals, and an exact McNemar test: of the episodes that only one of the
 two policies solved, is the split more lopsided than a fair coin? Then success per shape family and world.
@@ -12,8 +13,18 @@ from pathlib import Path
 
 
 def load(run):
-    with open(Path(run) / "episodes.csv") as f:
-        rows = {(r["episode"], r["seed"], r["world"], r["family"], r["length"], r["width"]): r for r in csv.DictReader(f)}
+    """One run (episodes.csv), or a folder of runs (one per sub-folder, e.g. a benchmark's parts)."""
+    run = Path(run)
+    files = [run / "episodes.csv"] if (run / "episodes.csv").exists() else sorted(run.glob("*/episodes.csv"))
+    if not files:
+        raise SystemExit(f"no episodes.csv in {run} or its sub-folders")
+    rows = {}
+    for p in files:
+        part = "" if p.parent == run else p.parent.name
+        with open(p) as f:
+            for r in csv.DictReader(f):
+                r["part"] = part
+                rows[(part, r["episode"], r["seed"], r["world"], r["family"], r["length"], r["width"])] = r
     return {k: r for k, r in rows.items() if r["outcome"] != "infeasible"}
 
 
@@ -48,11 +59,15 @@ def main():
     only_a = sum(a and not b for a, b in zip(*ok))
     only_b = sum(b and not a for a, b in zip(*ok))
     print(f"only A solved {only_a}, only B solved {only_b}, McNemar p = {mcnemar(only_a, only_b):.3f}")
-    for name, i in (("family", 3), ("world", 2)):
+    groups = (("part", 0), ("family", 4), ("world", 3)) if any(k[0] for k in keys) else (("family", 4), ("world", 3))
+    for name, i in groups:
         for g in sorted({k[i] for k in keys}):
             idx = [j for j, k in enumerate(keys) if k[i] == g]
-            print(f"  {name:6s} {g:10s} n {len(idx):3d}  A {sum(ok[0][j] for j in idx) / len(idx):6.1%}"
-                  f"  B {sum(ok[1][j] for j in idx) / len(idx):6.1%}")
+            a, b = sum(ok[0][j] for j in idx), sum(ok[1][j] for j in idx)
+            oa = sum(ok[0][j] and not ok[1][j] for j in idx)
+            ob = sum(ok[1][j] and not ok[0][j] for j in idx)
+            print(f"  {name:6s} {g:10s} n {len(idx):3d}  A {a / len(idx):6.1%}  B {b / len(idx):6.1%}"
+                  f"   only A {oa:2d}  only B {ob:2d}  p {mcnemar(oa, ob):.3f}")
 
 
 if __name__ == "__main__":

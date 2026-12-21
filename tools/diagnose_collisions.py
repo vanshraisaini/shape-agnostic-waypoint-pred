@@ -124,6 +124,8 @@ def main():
     ap.add_argument("--episodes", type=int, default=50)
     ap.add_argument("--seed-offset", type=int, default=None)
     ap.add_argument("--filter-collisions", action="store_true")
+    ap.add_argument("--guide", action="store_true", help="C-space guidance while sampling (shape_agnostic/guidance.py)")
+    ap.add_argument("--guide-set", action="append", default=[], metavar="KEY=VALUE", help="e.g. margin=0.1 strength=0.5")
     ap.add_argument("--worlds", nargs="*", default=None, help="only these worlds, as in closed_loop")
     ap.add_argument("--set", action="append", default=[])
     ap.add_argument("--name", default="diagnose")
@@ -133,7 +135,9 @@ def main():
     ev = cfg["eval"]
     if args.worlds:
         cfg["worlds"] = {w: cfg["worlds"][w] for w in args.worlds}
-    runner = LoggingRunner(args.checkpoint, k=8, filter_collisions=args.filter_collisions)
+    from shape_agnostic.closed_loop import guide_settings
+    runner = LoggingRunner(args.checkpoint, k=8, filter_collisions=args.filter_collisions,
+                           guidance=guide_settings(args) if args.guide else None)
     cfg["lidar"] = {**cfg["lidar"], **{k: v for k, v in runner.cfg.lidar.items() if k not in ("noise_std", "dropout")}}
     off = int(ev["seed_offset"]) if args.seed_offset is None else args.seed_offset
     out = resolve(ev["output_dir"]) / args.name
